@@ -110,9 +110,9 @@ def load_rows(source: str) -> list[list[str]]:
             text = f.read()
     else:
         resp = requests.get(csv_url(source), timeout=15)
-        resp.raise_for_status()
-        if "html" in resp.headers.get("content-type", ""):
+        if resp.status_code in (401, 403) or "html" in resp.headers.get("content-type", ""):
             raise SheetError("The sheet isn't public. Set sharing to “Anyone with the link can view”.")
+        resp.raise_for_status()
         text = resp.content.decode("utf-8-sig")
     return [[" ".join(c.replace("\xa0", " ").split()) for c in r] for r in csv.reader(io.StringIO(text))]
 
