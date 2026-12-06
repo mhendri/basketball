@@ -1,13 +1,15 @@
-# Rebuilds the static site from the league sheet and publishes it to GitHub Pages.
+# Builds the static site and publishes it to GitHub Pages.
 # Pushes to any branch run the build as a check; only main publishes.
+# The page reads the league sheet live in the browser, so scores don't wait on
+# this. The daily run only refreshes the backup copy embedded in the page, which
+# is shown if the sheet can't be reached. If GitHub pauses the schedule after
+# 60 days without commits, the live page keeps working.
 name: Publish site
 
 on:
   push:
   schedule:
-    # Every 15 minutes, off the top of the hour when GitHub's scheduler is busiest.
-    # Scheduled runs only happen on the default branch.
-    - cron: "7,22,37,52 * * * *"
+    - cron: "17 9 * * *"  # daily, early morning Eastern
   workflow_dispatch:
 
 permissions:

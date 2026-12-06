@@ -15,7 +15,7 @@
 </head>
 <body>
 <main class="wrap">
-  <div id="stale" class="lg-warn" role="status" hidden></div>
+  <div id="warn" class="lg-warn" role="status" hidden></div>
   <h1 class="lg-title">{{TITLE}}</h1>
   <p class="lg-sub">{{SUBTITLE}}</p>
 
@@ -42,7 +42,7 @@
   </section>
 
   <hr class="rule">
-  <p class="cap" id="foot"></p>
+  <p class="cap foot"><span id="foot-text"></span> <button type="button" id="refresh" class="link" hidden>Refresh now</button></p>
   <noscript><p class="lg-empty">This schedule needs JavaScript turned on.</p></noscript>
 </main>
 <script id="league-data" type="application/json">{{DATA}}</script>

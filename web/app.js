@@ -1,15 +1,17 @@
-// Renders the league page from the data build.py embeds. This is a port of the
-// render_* functions in app.py. Anything that depends on the current time runs
-// here in the browser, so "Tonight" and "Score not posted" stay right between builds.
+// Renders the league page. This is a port of the render_* functions in app.py.
+// The page reads the league sheet live (parsed by league.js, a port of
+// league.py) and falls back to the copy build.py embedded if the sheet can't
+// be reached. Anything that depends on the current time runs here too.
 (() => {
 "use strict";
 
-const D = JSON.parse(document.getElementById("league-data").textContent);
+const SNAPSHOT = JSON.parse(document.getElementById("league-data").textContent);
+let D = SNAPSHOT;  // the data on screen: live from the sheet once it loads
 const ALL = "All teams";
 const DAY = 86400000;
 const GAME_LENGTH = 60 * 60000;
-const REBUILD_MINUTES = 15;
-const STALE_AFTER = 6 * 3600000;
+const REFRESH_MS = 5 * 60000;  // like the Streamlit app's 5-minute cache
+const FIRST_WAIT_MS = 2500;    // how long a visit waits for the live sheet before showing the saved copy
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
 
@@ -24,9 +26,9 @@ const minutes = (hm) => (hm ? +hm.slice(0, 2) * 60 + +hm.slice(3, 5) : null);
 const startMs = (g) => dayMs(g.date) + (g.time ? minutes(g.time) : 20 * 60) * 60000;
 const floorDay = (ms) => Math.floor(ms / DAY) * DAY;
 
-function leagueNow() {
+function leagueNow(preview = true) {
   // ?now=2026-10-01T20:45 previews the page as of that moment (like LEAGUE_NOW)
-  const m = (params.get("now") || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
+  const m = preview && (params.get("now") || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/);
   if (m) return Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0));
   const p = {};
   const fmt = new Intl.DateTimeFormat("en-US", {
@@ -253,8 +255,6 @@ function renderStandings(team) {
 // ---------------------------------------------------------------- page
 const sel = $("team");
 const past = $("past");
-sel.innerHTML = [ALL, ...D.teams].map((t) => `<option>${e(t)}</option>`).join("");
-sel.value = resolveTeam(params.get("team")) || ALL;
 
 function render() {
   const now = leagueNow();
@@ -263,6 +263,19 @@ function render() {
   $("schedule").innerHTML = renderSchedule(team, now, past.checked);
   $("scores").innerHTML = renderScores(team, floorDay(now));
   $("standings").innerHTML = renderStandings(team);
+}
+
+// Title, team list and the rest follow whatever data is on screen
+function syncHeader() {
+  const subtitle = D.season ? `${D.season} schedule and scores` : "Schedule and scores";
+  document.querySelector(".lg-title").textContent = D.title;
+  document.querySelector(".lg-sub").textContent = subtitle;
+  document.title = `${D.title} ${subtitle.toLowerCase()}`;
+}
+function syncTeams() {
+  const cur = sel.value;
+  sel.innerHTML = [ALL, ...D.teams].map((t) => `<option>${e(t)}</option>`).join("");
+  sel.value = cur === ALL || D.teams.includes(cur) ? cur : resolveTeam(params.get("team")) || ALL;
 }
 
 sel.addEventListener("change", () => {
@@ -295,23 +308,87 @@ tabs.forEach((t, i) => {
   });
 });
 
-// Footer, plus a warning if the scheduled rebuild has stopped running
-const f = D.fetched; // league-local ISO, e.g. 2026-09-24T20:30-04:00
-const fetchedAt = `${fmtDay(f.slice(0, 10))}, ${fmtTime(f.slice(11, 16))}`;
-const src = D.sheet ? `<a href="${e(D.sheet)}">league sheet</a>` : "league sheet";
-$("foot").innerHTML = `Pulled from the ${src} every ${REBUILD_MINUTES} minutes. Last updated ${e(fetchedAt)}.`;
-const fetchedMs = dayMs(f) + minutes(f.slice(11, 16)) * 60000;
-if (!params.has("now") && leagueNow() - fetchedMs > STALE_AFTER) {
-  $("stale").textContent = `This page was last updated ${fetchedAt}, so recent changes to the league sheet may be missing.`;
-  $("stale").hidden = false;
+// ---------------------------------------------------------------- live sheet
+const isoDay = (ms) => new Date(ms).toISOString().slice(0, 10);
+const clock = (ms) => fmtTime(new Date(ms).toISOString().slice(11, 16));
+const snapshotAt = `${fmtDay(SNAPSHOT.fetched.slice(0, 10))}, ${fmtTime(SNAPSHOT.fetched.slice(11, 16))}`;
+let liveAt = null;    // league-local clock time of the last good live read
+let problem = null;   // why the last read failed, if it did
+let checking = false;
+let lastCheck = 0;
+let shown = false;
+
+async function refresh() {
+  if (checking || !SNAPSHOT.csv) return;
+  checking = true;
+  lastCheck = Date.now();
+  status();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch(SNAPSHOT.csv, { cache: "no-store", signal: ctrl.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if ((res.headers.get("content-type") || "").includes("html")) {
+      throw new LeagueParser.SheetError("it isn't shared as “Anyone with the link can view”");
+    }
+    const data = LeagueParser.leagueData(await res.text(), isoDay(leagueNow()));
+    if (!data.games.length && !data.results.length) {
+      throw new LeagueParser.SheetError("no schedule was found in it");
+    }
+    D = { ...SNAPSHOT, ...data };
+    liveAt = clock(leagueNow(false));
+    problem = null;
+  } catch (err) {
+    problem = err;
+  } finally {
+    clearTimeout(timer);
+    checking = false;
+  }
+  show();
 }
 
-render();
-// Keep "Tonight" and "Score not posted" current while the page is open, and
-// pick up a newer build when someone comes back to a tab left open for a while.
-const loadedAt = Date.now();
-setInterval(render, 60000);
+function status() {
+  const btn = $("refresh");
+  if (btn) { btn.disabled = checking; btn.textContent = checking ? "Checking…" : "Refresh now"; }
+  const copyFrom = liveAt ? `the copy from ${liveAt}` : `the saved copy from ${snapshotAt}`;
+  const warn = $("warn");
+  if (problem) {
+    warn.textContent = problem instanceof LeagueParser.SheetError
+      ? `Couldn't read the league sheet (${problem.message}), so this is ${copyFrom}.`
+      : `Couldn't reach the league sheet, so this is ${copyFrom}.`;
+  }
+  warn.hidden = !problem;
+  const sheet = SNAPSHOT.sheet ? `<a href="${e(SNAPSHOT.sheet)}">league sheet</a>` : "league sheet";
+  const when = checking && !liveAt ? "Checking it now." : `Last checked ${e(liveAt || snapshotAt)}.`;
+  $("foot-text").innerHTML = SNAPSHOT.csv
+    ? `Pulled from the ${sheet} every ${REFRESH_MS / 60000} minutes. ${when}`
+    : `From the ${sheet} as of ${e(snapshotAt)}.`;
+  if (btn) btn.hidden = !SNAPSHOT.csv;
+}
+
+function show() {
+  shown = true;
+  syncHeader();
+  syncTeams();
+  render();
+  status();
+}
+
+$("refresh").addEventListener("click", refresh);
+if (SNAPSHOT.csv) {
+  refresh();
+  setTimeout(() => { if (!shown) show(); }, FIRST_WAIT_MS);
+} else {
+  show();
+}
+// Re-read the sheet every few minutes while the page is in view, and keep
+// "Tonight" and "Score not posted" current in between.
+setInterval(() => {
+  if (document.visibilityState !== "visible") return;
+  if (SNAPSHOT.csv && Date.now() - lastCheck >= REFRESH_MS) refresh();
+  else if (shown) render();
+}, 60000);
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && Date.now() - loadedAt > REBUILD_MINUTES * 60000) location.reload();
+  if (document.visibilityState === "visible" && SNAPSHOT.csv && Date.now() - lastCheck > 60000) refresh();
 });
 })();
