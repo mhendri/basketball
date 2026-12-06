@@ -335,7 +335,7 @@ async function refresh() {
     if (!data.games.length && !data.results.length) {
       throw new LeagueParser.SheetError("no schedule was found in it");
     }
-    D = { ...SNAPSHOT, ...data };
+    D = { ...SNAPSHOT, ...data, ...SNAPSHOT.override };
     liveAt = clock(leagueNow(false));
     problem = null;
   } catch (err) {

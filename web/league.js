@@ -14,6 +14,7 @@ const TBD_RE = /\b(tbd|tba|playoffs?|semis?|finals?|championship)\b/i;
 const SCORE_RE = /^(.*?\S)\s*[-:]?\s+(\d{1,3})$/;
 const RECORD_RE = /^(\d+)\s*[-–]\s*(\d+)$/;
 const DIV_RE = /^(division|div\.?)\s+\S+$/i;
+const STANDINGS_RE = /^standings?$/i;
 const SCORES_RE = /^(?:scores?|results?)$/i;
 // Python's str.split() whitespace, so cells are cleaned the same way
 const PY_SPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
@@ -191,8 +192,7 @@ function parseLeague(rows, today) {
 
   // Divisions + official W-L
   const divisions = new Map(), records = new Map();
-  rows.forEach((row, r) => row.forEach((v, c) => {
-    if (!DIV_RE.test(v)) return;
+  function teamTable(r, c) {
     const teams = [];
     let rr = r + 1;
     while (cell(rows, rr, c)) {
@@ -202,8 +202,19 @@ function parseLeague(rows, today) {
       if (rec) records.set(t, [+rec[1], +rec[2]]);
       rr++;
     }
-    divisions.set(v, teams);
+    return teams;
+  }
+  rows.forEach((row, r) => row.forEach((v, c) => {
+    if (DIV_RE.test(v)) divisions.set(v, teamTable(r, c));
   }));
+  if (!divisions.size) {  // no divisions: a single "Standings" table listing the teams
+    rows.forEach((row, r) => row.forEach((v, c) => {
+      if (STANDINGS_RE.test(v) && !divisions.size) {
+        const teams = teamTable(r, c);
+        if (teams.length) divisions.set("Standings", teams);
+      }
+    }));
+  }
   const known = [...divisions.values()].flat();
 
   // Date header rows (2+ date cells, above the Scores block)
@@ -216,7 +227,9 @@ function parseLeague(rows, today) {
     if (cols.length >= 2) headers.push([r, cols]);
   }
   const startMonth = headers.length ? +headers[0][1][0][1][1] : todayMonth;
-  const baseYear = yearM ? +yearM[1] : todayYear;
+  // No year in the title: a season starting in a month more than half a year
+  // after today's began last year (a Nov-Feb season seen in January)
+  const baseYear = yearM ? +yearM[1] : todayYear - (startMonth - todayMonth > 6 ? 1 : 0);
 
   function toDate(dm) {
     const mo = +dm[1], dy = +dm[2], yr = dm[3];
@@ -225,6 +238,17 @@ function parseLeague(rows, today) {
   }
   const gameish = (v) => Boolean(v) &&
     (NO_GAME_RE.test(v) || SEP_RE.test(v) || TBD_RE.test(v) || teamsInText(v, known).length >= 2);
+  // The game in a date's column, either "A vs B" in one cell or A and B in
+  // that cell and the one to its right.
+  function slotText(x, c, cols) {
+    const v = cell(rows, x, c);
+    const w = cols.some(([k]) => k === c + 1) ? "" : cell(rows, x, c + 1);
+    if (v && w && !gameish(v)) {
+      const a = resolveTeam(v, known), b = resolveTeam(w, known);
+      if (a && b && a !== b) return `${v} vs ${w}`;
+    }
+    return v;
+  }
 
   const games = [], notes = new Map(), slotTimes = [];
   const notesFor = (d) => { if (!notes.has(d)) notes.set(d, []); return notes.get(d); };
@@ -232,8 +256,8 @@ function parseLeague(rows, today) {
     let stage = "";
     const blockRows = [];
     let rr = r + 1;
-    while (cols.some(([c]) => gameish(cell(rows, rr, c)))) { blockRows.push(rr); rr++; }
-    if (blockRows.some((x) => cols.some(([c]) => /playoff/i.test(cell(rows, x, c))))) stage = "Playoffs";
+    while (cols.some(([c]) => gameish(slotText(rr, c, cols)))) { blockRows.push(rr); rr++; }
+    if (blockRows.some((x) => cols.some(([c]) => /playoff/i.test(slotText(x, c, cols))))) stage = "Playoffs";
     const minCol = Math.min(...cols.map(([c]) => c));
     blockRows.forEach((x, slot) => {
       const label = rows[x].find((v, c) => c < minCol && TIME_RE.test(v));
@@ -247,7 +271,7 @@ function parseLeague(rows, today) {
         t = slot < slotTimes.length ? slotTimes[slot] : null;
       }
       for (const [c, dm] of cols) {
-        const v = cell(rows, x, c);
+        const v = slotText(x, c, cols);
         if (!v) continue;
         const d = toDate(dm);
         if (NO_GAME_RE.test(v)) { games.push({ date: d, time: t, kind: "off", label: v, t1: null, t2: null, stage }); continue; }

@@ -30,6 +30,7 @@ TBD_RE = re.compile(r"\b(tbd|tba|playoffs?|semis?|finals?|championship)\b", re.I
 SCORE_RE = re.compile(r"^(.*?\S)\s*[-:]?\s+(\d{1,3})$")
 RECORD_RE = re.compile(r"^(\d+)\s*[-–]\s*(\d+)$")
 DIV_RE = re.compile(r"^(division|div\.?)\s+\S+$", re.I)
+STANDINGS_RE = re.compile(r"^standings?$", re.I)
 
 
 # ---------------------------------------------------------------- data model
@@ -151,18 +152,29 @@ def parse_league(rows: list[list[str]], today: date) -> League:
 
     # Divisions + official W-L
     divisions, records = {}, {}
+
+    def team_table(r, c):
+        teams, rr = [], r + 1
+        while cell(rows, rr, c):
+            t = cell(rows, rr, c)
+            teams.append(t)
+            rec = RECORD_RE.match(cell(rows, rr, c + 1))
+            if rec:
+                records[t] = (int(rec.group(1)), int(rec.group(2)))
+            rr += 1
+        return teams
+
     for r, row in enumerate(rows):
         for c, v in enumerate(row):
             if DIV_RE.match(v):
-                teams, rr = [], r + 1
-                while cell(rows, rr, c):
-                    t = cell(rows, rr, c)
-                    teams.append(t)
-                    rec = RECORD_RE.match(cell(rows, rr, c + 1))
-                    if rec:
-                        records[t] = (int(rec.group(1)), int(rec.group(2)))
-                    rr += 1
-                divisions[v] = teams
+                divisions[v] = team_table(r, c)
+    if not divisions:  # no divisions: a single "Standings" table listing the teams
+        for r, row in enumerate(rows):
+            for c, v in enumerate(row):
+                if STANDINGS_RE.match(v) and not divisions:
+                    teams = team_table(r, c)
+                    if teams:
+                        divisions["Standings"] = teams
     known = [t for ts in divisions.values() for t in ts]
 
     # Date header rows (2+ date cells, above the Scores block)
@@ -174,7 +186,9 @@ def parse_league(rows: list[list[str]], today: date) -> League:
         if len(cols) >= 2:
             headers.append((r, cols))
     start_month = int(next(iter(headers[0][1].values())).group(1)) if headers else today.month
-    base_year = int(year_m.group(1)) if year_m else today.year
+    # No year in the title: a season starting in a month more than half a year
+    # after today's began last year (a Nov-Feb season seen in January)
+    base_year = int(year_m.group(1)) if year_m else today.year - (start_month - today.month > 6)
 
     def to_date(dm) -> date:
         mo, dy, yr = int(dm.group(1)), int(dm.group(2)), dm.group(3)
@@ -188,14 +202,25 @@ def parse_league(rows: list[list[str]], today: date) -> League:
         return bool(v) and bool(NO_GAME_RE.search(v) or SEP_RE.search(v) or TBD_RE.search(v)
                                 or len(teams_in_text(v, known)) >= 2)
 
+    def slot_text(x, c, cols):
+        """The game in a date's column, either "A vs B" in one cell or A and B
+        in that cell and the one to its right."""
+        v = cell(rows, x, c)
+        w = cell(rows, x, c + 1) if c + 1 not in cols else ""
+        if v and w and not gameish(v):
+            a, b = resolve_team(v, known), resolve_team(w, known)
+            if a and b and a != b:
+                return f"{v} vs {w}"
+        return v
+
     games, notes, slot_times = [], defaultdict(list), []
     for r, cols in headers:
         stage = ""
         block_rows, rr = [], r + 1
-        while any(gameish(cell(rows, rr, c)) for c in cols):
+        while any(gameish(slot_text(rr, c, cols)) for c in cols):
             block_rows.append(rr)
             rr += 1
-        if any(re.search("playoff", cell(rows, x, c), re.I) for x in block_rows for c in cols):
+        if any(re.search("playoff", slot_text(x, c, cols), re.I) for x in block_rows for c in cols):
             stage = "Playoffs"
         for slot, x in enumerate(block_rows):
             label = next((v for c, v in enumerate(rows[x]) if c < min(cols) and TIME_RE.match(v)), None)
@@ -208,7 +233,7 @@ def parse_league(rows: list[list[str]], today: date) -> League:
             else:
                 t = slot_times[slot] if slot < len(slot_times) else None
             for c, dm in cols.items():
-                v = cell(rows, x, c)
+                v = slot_text(x, c, cols)
                 if not v:
                     continue
                 d = to_date(dm)
