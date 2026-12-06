@@ -56,7 +56,10 @@ function fmtDay(s) {
 
 function relative(s, today) {
   const n = Math.round((dayMs(s) - today) / DAY);
-  if (n === 0) return "Tonight";
+  if (n === 0) {  // "Today" when the day's first game is before 5 PM
+    const times = D.games.filter((g) => g.date === s && g.kind !== "off" && g.time).map((g) => g.time).sort();
+    return times.length && times[0] < "17:00" ? "Today" : "Tonight";
+  }
   if (n === 1) return "Tomorrow";
   return n > 1 && n < 7 ? `In ${n} days` : "";
 }
@@ -143,7 +146,7 @@ function renderHero(team, now) {
       lines.push(`<b>Last:</b> ${verb} ${e(opp)} ${Math.max(last.p1, last.p2)}–${Math.min(last.p1, last.p2)}${ot}, ${e(fmtDay(last.date))}`);
     }
     const rel = nxt ? relative(nxt.date, today) : "";
-    const kicker = nxt && has(nxt, team) && (rel === "Tonight" || rel === "Tomorrow") ? rel : "Your team";
+    const kicker = nxt && has(nxt, team) && (rel === "Tonight" || rel === "Today" || rel === "Tomorrow") ? rel : "Your team";
     return `<div class="lg-hero"><div class="lg-kicker">${e(kicker)}</div><div class="lg-big">${e(team)}</div>` +
       lines.map((x) => `<div class="lg-hline">${x}</div>`).join("") + "</div>";
   }

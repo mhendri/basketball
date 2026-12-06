@@ -50,13 +50,13 @@ look the same.
 ### Leagues
 
 `leagues.json` lists the leagues. The first is the page at the site root; each
-other one gets its own page at `/<slug>/` (Elevate is
-`https://mhendri.github.io/basketball/elevate/`). With more than one league, every
-page has a switcher at the top.
+other one gets its own page at `/<slug>/`, like
+`https://mhendri.github.io/basketball/elevate-34/`. Every page has a switcher at
+the top.
 
 ```jsonc
 {
-  "slug": "elevate",                  // page address; "" for the first league
+  "slug": "elevate-567",              // page address; "" for the first league
   "name": "Elevate 5/6/7th",          // label in the switcher
   "sheet": "https://docs.google.com/spreadsheets/d/…/edit",
   "title": "Elevate Basketball Academy",  // optional: shown instead of the sheet's title
@@ -74,7 +74,8 @@ was. Set the Actions variable `LEAGUE_TZ` if the leagues aren't in
 The parser handles both layouts in use: games written as "Team v Team" in one
 cell under each date, or as two team names in side-by-side cells. Teams come
 from "Division A"-style tables, or from a single "Standings" table when there
-are no divisions.
+are no divisions. If that table is still empty, the teams are the names paired
+side by side in the schedule.
 
 ### Build and preview locally
 

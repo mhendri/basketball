@@ -185,6 +185,19 @@ def parse_league(rows: list[list[str]], today: date) -> League:
         cols = {c: DATE_RE.match(v) for c, v in enumerate(rows[r]) if DATE_RE.match(v)}
         if len(cols) >= 2:
             headers.append((r, cols))
+    if not known:  # no team tables filled in yet: use the names paired side by side in the grid
+        lower = set()
+        for r, cols in headers:
+            rr = r + 1
+            while rr < len(rows) and any(c < min(cols) and TIME_RE.match(v) for c, v in enumerate(rows[rr])):
+                for c in cols:
+                    v, w = cell(rows, rr, c), (cell(rows, rr, c + 1) if c + 1 not in cols else "")
+                    if v and w and not any(rx.search(x) for rx in (NO_GAME_RE, SEP_RE, TBD_RE) for x in (v, w)):
+                        for t in (v, w):
+                            if t.lower() not in lower:
+                                lower.add(t.lower())
+                                known.append(t)
+                rr += 1
     start_month = int(next(iter(headers[0][1].values())).group(1)) if headers else today.month
     # No year in the title: a season starting in a month more than half a year
     # after today's began last year (a Nov-Feb season seen in January)
