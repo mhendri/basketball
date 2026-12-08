@@ -14,9 +14,14 @@ const TBD_RE = /\b(tbd|tba|playoffs?|semis?|finals?|championship)\b/i;
 const SCORE_RE = /^(.*?\S)\s*[-:]?\s+(\d{1,3})$/;
 const RECORD_RE = /^(\d+)\s*[-–]\s*(\d+)$/;
 const DIV_RE = /^(division|div\.?)\s+\S+$/i;
+const STANDINGS_RE = /^standings?$/i;
 const SCORES_RE = /^(?:scores?|results?)$/i;
 // Python's str.split() whitespace, so cells are cleaned the same way
 const PY_SPACE = /[\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+
+// Python's str.strip(): unlike String.trim(), it keeps U+FEFF
+const PY_STRIP = new RegExp(`^${PY_SPACE.source}|${PY_SPACE.source}$`, "g");
+const pyStrip = (s) => s.replace(PY_STRIP, "");
 
 class SheetError extends Error {}
 
@@ -136,7 +141,7 @@ const cell = (rows, r, c) => (r < rows.length && c < rows[r].length ? rows[r][c]
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\\/-]/g, "\\$&");
 
 function resolveTeam(name, teams) {
-  const n = name.trim().toLowerCase();
+  const n = pyStrip(name).toLowerCase();
   if (!n) return null;
   const lower = new Map();
   for (const t of teams) lower.set(t.toLowerCase(), t);
@@ -191,8 +196,7 @@ function parseLeague(rows, today) {
 
   // Divisions + official W-L
   const divisions = new Map(), records = new Map();
-  rows.forEach((row, r) => row.forEach((v, c) => {
-    if (!DIV_RE.test(v)) return;
+  function teamTable(r, c) {
     const teams = [];
     let rr = r + 1;
     while (cell(rows, rr, c)) {
@@ -202,9 +206,20 @@ function parseLeague(rows, today) {
       if (rec) records.set(t, [+rec[1], +rec[2]]);
       rr++;
     }
-    divisions.set(v, teams);
+    return teams;
+  }
+  rows.forEach((row, r) => row.forEach((v, c) => {
+    if (DIV_RE.test(v)) divisions.set(v, teamTable(r, c));
   }));
-  const known = [...divisions.values()].flat();
+  if (!divisions.size) {  // no divisions: a single "Standings" table listing the teams
+    rows.forEach((row, r) => row.forEach((v, c) => {
+      if (STANDINGS_RE.test(v) && !divisions.size) {
+        const teams = teamTable(r, c);
+        if (teams.length) divisions.set("Standings", teams);
+      }
+    }));
+  }
+  const known = [...divisions.values()].flat();  // filled from the grid below if empty
 
   // Date header rows (2+ date cells, above the Scores block)
   let scoreAnchor = rows.findIndex((row) => row.some((c) => SCORES_RE.test(c)));
@@ -215,8 +230,26 @@ function parseLeague(rows, today) {
     rows[r].forEach((v, c) => { const m = DATE_RE.exec(v); if (m) cols.push([c, m]); });
     if (cols.length >= 2) headers.push([r, cols]);
   }
+  if (!known.length) {  // no team tables filled in yet: use the names paired side by side in the grid
+    const lower = new Set();
+    for (const [r, cols] of headers) {
+      const minCol = Math.min(...cols.map(([c]) => c));
+      for (let rr = r + 1; rr < rows.length && rows[rr].some((v, c) => c < minCol && TIME_RE.test(v)); rr++) {
+        for (const [c] of cols) {
+          const v = cell(rows, rr, c), w = cols.some(([k]) => k === c + 1) ? "" : cell(rows, rr, c + 1);
+          if (v && w && ![NO_GAME_RE, SEP_RE, TBD_RE].some((rx) => rx.test(v) || rx.test(w))) {
+            for (const t of [v, w]) {
+              if (!lower.has(t.toLowerCase())) { lower.add(t.toLowerCase()); known.push(t); }
+            }
+          }
+        }
+      }
+    }
+  }
   const startMonth = headers.length ? +headers[0][1][0][1][1] : todayMonth;
-  const baseYear = yearM ? +yearM[1] : todayYear;
+  // No year in the title: a season starting in a month more than half a year
+  // after today's began last year (a Nov-Feb season seen in January)
+  const baseYear = yearM ? +yearM[1] : todayYear - (startMonth - todayMonth > 6 ? 1 : 0);
 
   function toDate(dm) {
     const mo = +dm[1], dy = +dm[2], yr = dm[3];
@@ -225,6 +258,17 @@ function parseLeague(rows, today) {
   }
   const gameish = (v) => Boolean(v) &&
     (NO_GAME_RE.test(v) || SEP_RE.test(v) || TBD_RE.test(v) || teamsInText(v, known).length >= 2);
+  // The game in a date's column, either "A vs B" in one cell or A and B in
+  // that cell and the one to its right.
+  function slotText(x, c, cols) {
+    const v = cell(rows, x, c);
+    const w = cols.some(([k]) => k === c + 1) ? "" : cell(rows, x, c + 1);
+    if (v && w && !gameish(v)) {
+      const a = resolveTeam(v, known), b = resolveTeam(w, known);
+      if (a && b && a !== b) return `${v} vs ${w}`;
+    }
+    return v;
+  }
 
   const games = [], notes = new Map(), slotTimes = [];
   const notesFor = (d) => { if (!notes.has(d)) notes.set(d, []); return notes.get(d); };
@@ -232,8 +276,8 @@ function parseLeague(rows, today) {
     let stage = "";
     const blockRows = [];
     let rr = r + 1;
-    while (cols.some(([c]) => gameish(cell(rows, rr, c)))) { blockRows.push(rr); rr++; }
-    if (blockRows.some((x) => cols.some(([c]) => /playoff/i.test(cell(rows, x, c))))) stage = "Playoffs";
+    while (cols.some(([c]) => gameish(slotText(rr, c, cols)))) { blockRows.push(rr); rr++; }
+    if (blockRows.some((x) => cols.some(([c]) => /playoff/i.test(slotText(x, c, cols))))) stage = "Playoffs";
     const minCol = Math.min(...cols.map(([c]) => c));
     blockRows.forEach((x, slot) => {
       const label = rows[x].find((v, c) => c < minCol && TIME_RE.test(v));
@@ -247,7 +291,7 @@ function parseLeague(rows, today) {
         t = slot < slotTimes.length ? slotTimes[slot] : null;
       }
       for (const [c, dm] of cols) {
-        const v = cell(rows, x, c);
+        const v = slotText(x, c, cols);
         if (!v) continue;
         const d = toDate(dm);
         if (NO_GAME_RE.test(v)) { games.push({ date: d, time: t, kind: "off", label: v, t1: null, t2: null, stage }); continue; }
@@ -265,7 +309,7 @@ function parseLeague(rows, today) {
     // footnote rows directly under the grid
     while (cols.some(([c]) => cell(rows, rr, c))) {
       const texts = cols.filter(([c]) => cell(rows, rr, c))
-        .map(([c, dm]) => [dm, cell(rows, rr, c).replace(/^[* ]+|[* ]+$/g, "").trim()]);
+        .map(([c, dm]) => [dm, pyStrip(cell(rows, rr, c).replace(/^[* ]+|[* ]+$/g, ""))]);
       const first = (texts.find(([, t]) => t) || [null, ""])[1];
       for (const [dm, t] of texts) {
         const note = t || first;

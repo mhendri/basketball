@@ -1,0 +1,23 @@
+{
+  "leagues": [
+    {
+      "slug": "",
+      "name": "Adult League",
+      "sheet": "https://docs.google.com/spreadsheets/d/1IBgQlW1lqmNIjhSQ8v4K33X-zyU2-1aoKHrIYrmLqWY/edit?usp=sharing"
+    },
+    {
+      "slug": "elevate-34",
+      "name": "Elevate 3/4th",
+      "sheet": "https://docs.google.com/spreadsheets/d/10zzvoajLhhEhP2ZWJG1UuOZmGa4aU8nKEaMLewKHEu8/edit?gid=0",
+      "title": "Elevate Basketball Academy",
+      "season": "3/4th Division"
+    },
+    {
+      "slug": "elevate-567",
+      "name": "Elevate 5/6/7th",
+      "sheet": "https://docs.google.com/spreadsheets/d/1MBJnSGIJji3KFXuSZ7o6f2I-wKslLSudT7XxGc8jW3M/edit?gid=0",
+      "title": "Elevate Basketball Academy",
+      "season": "5/6/7th Division"
+    }
+  ]
+}

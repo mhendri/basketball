@@ -1,4 +1,4 @@
-# Builds the static site and publishes it to GitHub Pages.
+# Builds the static site (every league in leagues.json) and publishes it to GitHub Pages.
 # Pushes to any branch run the build as a check; only main publishes.
 # The page reads the league sheet live in the browser, so scores don't wait on
 # this. The daily run only refreshes the backup copy embedded in the page, which
@@ -31,7 +31,6 @@ jobs:
       # A failed fetch or an unreadable sheet fails here, so the last good page stays up.
       - run: python build.py
         env:
-          LEAGUE_SHEET_URL: ${{ vars.LEAGUE_SHEET_URL }}
           LEAGUE_TZ: ${{ vars.LEAGUE_TZ }}
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4

@@ -48,9 +48,12 @@ def fmt_day(d):
     return d.strftime("%a, %b %-d")
 
 
-def relative(d, today):
+def relative(d, today, games=()):
     delta = (d - today).days
-    return {0: "Tonight", 1: "Tomorrow"}.get(delta, f"In {delta} days" if 1 < delta < 7 else "")
+    if delta == 0:  # "Today" when the day's first game is before 5 PM
+        times = [g.time for g in games if g.date == d and g.kind != "off" and g.time]
+        return "Today" if times and min(times) < time(17, 0) else "Tonight"
+    return {1: "Tomorrow"}.get(delta, f"In {delta} days" if 1 < delta < 7 else "")
 
 
 def ordinal(n):
@@ -133,8 +136,8 @@ def score_html(r: Result, team: str | None):
     return f'<div class="lg-score">{rows}</div>', tags
 
 
-def day_header(d, today, notes):
-    rel = relative(d, today)
+def day_header(d, today, notes, games=()):
+    rel = relative(d, today, games)
     out = f'<div class="lg-day"><span class="lg-dayname">{e(fmt_day(d))}</span><span class="lg-rel">{e(rel)}</span></div>'
     for n in notes.get(d, []):
         out += f'<div class="lg-note">Note: {e(n)}</div>'
@@ -163,7 +166,8 @@ def render_hero(lg: League, team, now, table):
             ot = " in OT" if "ot" in last.note.lower() else ""
             lines.append(f'<b>Last:</b> {verb} {e(opp)} {last.hi}–{last.lo}{ot}, {e(fmt_day(last.date))}')
         body = "".join(f'<div class="lg-hline">{x}</div>' for x in lines)
-        kicker = relative(nxt.date, today) if nxt and nxt.has(team) and relative(nxt.date, today) in ("Tonight", "Tomorrow") else "Your team"
+        rel = relative(nxt.date, today, lg.games) if nxt else ""
+        kicker = rel if nxt and nxt.has(team) and rel in ("Tonight", "Today", "Tomorrow") else "Your team"
         show(f'<div class="lg-hero"><div class="lg-kicker">{e(kicker)}</div><div class="lg-big">{e(team)}</div>{body}</div>')
         return
     if not upcoming:
@@ -174,7 +178,7 @@ def render_hero(lg: League, team, now, table):
     night = [g for g in lg.games if g.date == d and g.kind != "off"]
     rows = "".join(f'<div class="lg-hrow"><span class="lg-htime">{e(fmt_time(g.time))}</span>'
                    f'<span class="lg-hmatch">{matchup_html(g, None)}</span></div>' for g in night)
-    kicker = relative(d, today) or "Up next"
+    kicker = relative(d, today, lg.games) or "Up next"
     show(f'<div class="lg-hero"><div class="lg-kicker">{e(kicker)}</div><div class="lg-big">{e(fmt_day(d))}</div>{rows}</div>')
 
 
@@ -195,7 +199,7 @@ def render_schedule(lg: League, team, now, show_past):
             elif tbd:
                 times = " & ".join(fmt_time(g.time).replace(" PM", "") for g in tbd) + " PM"
                 lbl = "Playoff games" if tbd[0].stage else "League games"
-                out += day_header(d, today, lg.notes) + (
+                out += day_header(d, today, lg.notes, lg.games) + (
                     f'<div class="lg-row"><span class="lg-time">{e(times)}</span>'
                     f'<span class="lg-match">{lbl} <span class="lg-muted">(matchups TBD)</span></span><span></span></div>')
                 continue
@@ -205,7 +209,7 @@ def render_schedule(lg: League, team, now, show_past):
                 continue  # team is off this night
         elif all(g.kind == "off" for g in games):
             games = games[:1]
-        out += day_header(d, today, lg.notes)
+        out += day_header(d, today, lg.notes, lg.games)
         for g in games:
             t = "" if g.kind == "off" else e(fmt_time(g.time))
             if g.result:
@@ -229,7 +233,7 @@ def render_scores(lg: League, team, today):
         by_day[r.date].append(r)
     out = ""
     for d in sorted(by_day, reverse=True):
-        out += day_header(d, today, {})
+        out += day_header(d, today, {}, lg.games)
         for r in sorted(by_day[d], key=lambda r: r.time or time(0)):
             sc, tags = score_html(r, team)
             out += f'<div class="lg-row"><span class="lg-time">{e(fmt_time(r.time)) if r.time else ""}</span>{sc}<span>{tags}</span></div>'
