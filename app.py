@@ -91,6 +91,8 @@ CSS = """
 .lg-time{font-variant-numeric:tabular-nums;color:#5D6782;font-size:.95rem}
 .lg-match{font-weight:600;font-size:1.05rem}
 .lg-tag{font-size:.78rem;font-weight:600;border-radius:4px;padding:.1rem .4rem;background:#E6EAF1;color:#5D6782;white-space:nowrap}
+.lg-nw{white-space:nowrap}
+.lg-home{display:inline-block;font-size:.62em;font-weight:600;font-stretch:100%;letter-spacing:.05em;text-transform:uppercase;line-height:1.5;border:1px solid currentColor;border-radius:4px;padding:0 .35em;margin-left:.45em;vertical-align:.2em;opacity:.6;white-space:nowrap}
 .lg-tag.w{background:#1D2B53;color:#fff}.lg-tag.ot{background:#FBE3D3;color:#8A3608}
 .lg-muted{color:#5D6782;font-weight:400}
 .lg-score{display:grid;grid-template-columns:1fr 3rem;row-gap:.05rem}
@@ -111,6 +113,23 @@ table.lg-tbl tr.mine th,table.lg-tbl tr.mine td{background:#FBE3D3!important}
 """
 
 
+# The sheets list the home team second; set False for a league without home games
+SHOW_HOME = True
+
+
+def home_tag(name, label):  # kept on one line with the name, so the label never wraps alone
+    return f'<span class="lg-nw">{name} <span class="lg-home">{label}</span></span>'
+
+
+def versus(g: Game, team: str):
+    """'vs Opp HOME' or 'at Opp AWAY' from team's side (just 'vs Opp' without SHOW_HOME)."""
+    opp = e(g.opponent(team))
+    if not SHOW_HOME:
+        return f'<span class="vs">vs</span> {opp}'
+    home = g.t2 == team
+    return f'<span class="vs">{"vs" if home else "at"}</span> {home_tag(opp, "Home" if home else "Away")}'
+
+
 def matchup_html(g: Game, team: str | None):
     if g.kind == "off":
         return '<span class="lg-muted">No games</span>'
@@ -118,8 +137,8 @@ def matchup_html(g: Game, team: str | None):
         lbl = "Playoff game" if re.search("playoff", g.label, re.I) else g.label
         return f'{e(lbl)} <span class="lg-muted">(teams TBD)</span>'
     if team:
-        return f'<span class="vs">vs</span> {e(g.opponent(team))}'
-    return f'{e(g.t1)} <span class="vs">vs</span> {e(g.t2)}'
+        return versus(g, team)
+    return f'{e(g.t1)} <span class="vs">vs</span> ' + (home_tag(e(g.t2), "Home") if SHOW_HOME else e(g.t2))
 
 
 def score_html(r: Result, team: str | None):
@@ -156,7 +175,7 @@ def render_hero(lg: League, team, now, table):
         if row:
             lines.append(f'{row["w"]}–{row["l"]}, {ordinal(rank)} in {e(div)}')
         if nxt:
-            vs = f"vs {e(nxt.opponent(team))}" if nxt.kind == "game" else "matchup TBD"
+            vs = versus(nxt, team) if nxt.kind == "game" else "matchup TBD"
             lines.append(f'<b>Next:</b> {e(fmt_day(nxt.date))}, {e(fmt_time(nxt.time))} {vs}')
         else:
             lines.append("No more games scheduled.")

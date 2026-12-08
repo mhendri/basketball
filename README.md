@@ -60,7 +60,8 @@ the top.
   "name": "Elevate 5/6/7th",          // label in the switcher
   "sheet": "https://docs.google.com/spreadsheets/d/…/edit",
   "title": "Elevate Basketball Academy",  // optional: shown instead of the sheet's title
-  "season": "5/6/7th Division"        // optional: shown before "schedule and scores"
+  "season": "5/6/7th Division",       // optional: shown before "schedule and scores"
+  "home": true                        // optional: false turns off the HOME/AWAY labels
 }
 ```
 
@@ -75,7 +76,9 @@ The parser handles both layouts in use: games written as "Team v Team" in one
 cell under each date, or as two team names in side-by-side cells. Teams come
 from "Division A"-style tables, or from a single "Standings" table when there
 are no divisions. If that table is still empty, the teams are the names paired
-side by side in the schedule.
+side by side in the schedule. The second team in each matchup is the home team;
+the page marks it HOME, and with a team picked shows "vs" for home games and
+"at" for away ones.
 
 ### Build and preview locally
 
