@@ -83,14 +83,24 @@ function resolveTeam(name) {
 }
 
 // ---------------------------------------------------------------- pieces
+// The sheets list the home team second; leagues.json can turn this off per league
+// kept on one line with the name, so the label never wraps alone
+const homeTag = (name, label) => `<span class="lg-nw">${name} <span class="lg-home">${label}</span></span>`;
+function versus(g, team) {  // "vs Opp HOME" or "at Opp AWAY" from team's side
+  const opp = e(opponent(g, team));
+  if (D.home === false) return `<span class="vs">vs</span> ${opp}`;
+  const home = g.t2 === team;
+  return `<span class="vs">${home ? "vs" : "at"}</span> ${homeTag(opp, home ? "Home" : "Away")}`;
+}
+
 function matchupHtml(g, team) {
   if (g.kind === "off") return '<span class="lg-muted">No games</span>';
   if (g.kind === "tbd") {
     const lbl = /playoff/i.test(g.label) ? "Playoff game" : g.label;
     return `${e(lbl)} <span class="lg-muted">(teams TBD)</span>`;
   }
-  if (team) return `<span class="vs">vs</span> ${e(opponent(g, team))}`;
-  return `${e(g.t1)} <span class="vs">vs</span> ${e(g.t2)}`;
+  if (team) return versus(g, team);
+  return `${e(g.t1)} <span class="vs">vs</span> ` + (D.home === false ? e(g.t2) : homeTag(e(g.t2), "Home"));
 }
 
 function scoreHtml(r, team) {
@@ -134,7 +144,7 @@ function renderHero(team, now) {
     const lines = [];
     if (row) lines.push(`${row.w}–${row.l}, ${ordinal(rank)} in ${e(div)}`);
     if (nxt) {
-      const vs = nxt.kind === "game" ? `vs ${e(opponent(nxt, team))}` : "matchup TBD";
+      const vs = nxt.kind === "game" ? versus(nxt, team) : "matchup TBD";
       lines.push(`<b>Next:</b> ${e(fmtDay(nxt.date))}, ${e(fmtTime(nxt.time))} ${vs}`);
     } else {
       lines.push("No more games scheduled.");

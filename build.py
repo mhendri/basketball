@@ -41,6 +41,7 @@ class Site:
     sheet: str          # Google Sheets link or local CSV path
     title: str = ""     # shown instead of the title found in the sheet
     season: str = ""    # shown instead of the season found in the sheet
+    home: bool = True   # mark the second team in each matchup as home
 
 
 def load_config(path: Path = CONFIG) -> list[Site]:
@@ -63,7 +64,7 @@ def nav_html(sites: list[Site], here: Site) -> str:
 
 
 def league_data(lg: League, fetched: datetime, source: str, live: str | None = None,
-                override: dict | None = None) -> dict:
+                override: dict | None = None, home: bool = True) -> dict:
     index = {id(r): i for i, r in enumerate(lg.results)}
     hm = lambda t: t.strftime("%H:%M") if t else None  # noqa: E731
     return {
@@ -73,6 +74,7 @@ def league_data(lg: League, fetched: datetime, source: str, live: str | None = N
         "fetched": fetched.isoformat(timespec="minutes"),
         "sheet": source if source.startswith("http") else None,
         "csv": live,  # where the page reads the sheet live; None turns that off
+        "home": home,  # mark the home team (listed second in the sheet)
         "override": override or {},  # title/season from leagues.json, kept over live data
         "teams": lg.teams,
         "games": [dict(date=g.date.isoformat(), time=hm(g.time), kind=g.kind, label=g.label,
@@ -118,7 +120,7 @@ def build_page(site: Site, sites: list[Site], live_url: str | None = None) -> tu
                  "with game times (like 8:30) in the first column. Nothing was published.")
     override = {k: v for k, v in (("title", site.title), ("season", site.season)) if v}
     lg.title, lg.season = override.get("title", lg.title), override.get("season", lg.season)
-    page = render_page(lg, league_data(lg, fetched, site.sheet, live, override), nav_html(sites, site))
+    page = render_page(lg, league_data(lg, fetched, site.sheet, live, override, site.home), nav_html(sites, site))
     summary = (f"{lg.title} {lg.season}, {len(lg.games)} schedule entries, {len(lg.results)} scores, "
                f"{len(lg.teams)} teams ({len(page) // 1024} KB)" + (f", reads {live} live" if live else ", no live reading"))
     return page, summary
