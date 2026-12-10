@@ -92,6 +92,8 @@ CSS = """
 .lg-match{font-weight:600;font-size:1.05rem}
 .lg-tag{font-size:.78rem;font-weight:600;border-radius:4px;padding:.1rem .4rem;background:#E6EAF1;color:#5D6782;white-space:nowrap}
 .lg-nw{white-space:nowrap}
+.lg-side{display:inline-block;font-size:.72rem;font-weight:700;font-stretch:100%;letter-spacing:.05em;text-transform:uppercase;line-height:1.4;border:1.5px solid #1D2B53;border-radius:4px;padding:.05rem .45rem;margin-left:.3rem;vertical-align:.15em;white-space:nowrap}
+.lg-side.home{background:#1D2B53;color:#fff}.lg-side.away{background:transparent;color:#1D2B53}
 .lg-home{display:inline-block;font-size:.62em;font-weight:600;font-stretch:100%;letter-spacing:.05em;text-transform:uppercase;line-height:1.5;border:1px solid currentColor;border-radius:4px;padding:0 .35em;margin-left:.45em;vertical-align:.2em;opacity:.6;white-space:nowrap}
 .lg-tag.w{background:#1D2B53;color:#fff}.lg-tag.ot{background:#FBE3D3;color:#8A3608}
 .lg-muted{color:#5D6782;font-weight:400}
@@ -121,24 +123,31 @@ def home_tag(name, label):  # kept on one line with the name, so the label never
     return f'<span class="lg-nw">{name} <span class="lg-home">{label}</span></span>'
 
 
-def versus(g: Game, team: str):
-    """'vs Opp HOME' or 'at Opp AWAY' from team's side (just 'vs Opp' without SHOW_HOME)."""
-    opp = e(g.opponent(team))
-    if not SHOW_HOME:
-        return f'<span class="vs">vs</span> {opp}'
-    home = g.t2 == team
-    return f'<span class="vs">{"vs" if home else "at"}</span> {home_tag(opp, "Home" if home else "Away")}'
+def side(g: Game, team: str):
+    return "Home" if g.t2 == team else "Away"
 
 
-def matchup_html(g: Game, team: str | None):
+def side_badge(label):  # "HOME GAME" (filled) or "AWAY GAME" (outlined), from the picked team's side
+    return f'<span class="lg-side {label.lower()}">{label} game</span>'
+
+
+def versus(g: Game, team: str, badge=False):
+    """'vs Opp', plus the picked team's HOME/AWAY GAME badge when asked for."""
+    out = f'<span class="vs">vs</span> {e(g.opponent(team))}'
+    return out + (" " + side_badge(side(g, team)) if SHOW_HOME and badge else "")
+
+
+def matchup_html(g: Game, team: str | None, badge=False):
     if g.kind == "off":
         return '<span class="lg-muted">No games</span>'
     if g.kind == "tbd":
         lbl = "Playoff game" if re.search("playoff", g.label, re.I) else g.label
         return f'{e(lbl)} <span class="lg-muted">(teams TBD)</span>'
     if team:
-        return versus(g, team)
-    return f'{e(g.t1)} <span class="vs">vs</span> ' + (home_tag(e(g.t2), "Home") if SHOW_HOME else e(g.t2))
+        return versus(g, team, badge)
+    if SHOW_HOME:
+        return f'{home_tag(e(g.t1), "Away")} <span class="vs">vs</span> {home_tag(e(g.t2), "Home")}'
+    return f'{e(g.t1)} <span class="vs">vs</span> {e(g.t2)}'
 
 
 def score_html(r: Result, team: str | None):
@@ -155,9 +164,12 @@ def score_html(r: Result, team: str | None):
     return f'<div class="lg-score">{rows}</div>', tags
 
 
-def day_header(d, today, notes, games=()):
+def day_header(d, today, notes, games=(), side_label=""):
     rel = relative(d, today, games)
-    out = f'<div class="lg-day"><span class="lg-dayname">{e(fmt_day(d))}</span><span class="lg-rel">{e(rel)}</span></div>'
+    name = f'<span class="lg-dayname">{e(fmt_day(d))}</span>'
+    if side_label:  # the picked team's HOME/AWAY GAME, next to the date
+        name = f'<span>{name} {side_badge(side_label)}</span>'
+    out = f'<div class="lg-day">{name}<span class="lg-rel">{e(rel)}</span></div>'
     for n in notes.get(d, []):
         out += f'<div class="lg-note">Note: {e(n)}</div>'
     return out
@@ -175,7 +187,7 @@ def render_hero(lg: League, team, now, table):
         if row:
             lines.append(f'{row["w"]}–{row["l"]}, {ordinal(rank)} in {e(div)}')
         if nxt:
-            vs = versus(nxt, team) if nxt.kind == "game" else "matchup TBD"
+            vs = versus(nxt, team, badge=True) if nxt.kind == "game" else "matchup TBD"
             lines.append(f'<b>Next:</b> {e(fmt_day(nxt.date))}, {e(fmt_time(nxt.time))} {vs}')
         else:
             lines.append("No more games scheduled.")
@@ -210,11 +222,15 @@ def render_schedule(lg: League, team, now, show_past):
         by_day[g.date].append(g)
     out = ""
     for d, games in sorted(by_day.items()):
+        day_side, mixed = "", False
         if team:
             mine = [g for g in games if g.has(team)]
             tbd = [g for g in games if g.kind == "tbd"]
             if mine:
                 games = mine
+                sides = {side(g, team) for g in mine if g.kind == "game"} if SHOW_HOME else set()
+                # one side all day goes by the date; a home and an away game the same day go on each row
+                day_side, mixed = (next(iter(sides)) if len(sides) == 1 else ""), len(sides) > 1
             elif tbd:
                 times = " & ".join(fmt_time(g.time).replace(" PM", "") for g in tbd) + " PM"
                 lbl = "Playoff games" if tbd[0].stage else "League games"
@@ -228,7 +244,7 @@ def render_schedule(lg: League, team, now, show_past):
                 continue  # team is off this night
         elif all(g.kind == "off" for g in games):
             games = games[:1]
-        out += day_header(d, today, lg.notes, lg.games)
+        out += day_header(d, today, lg.notes, lg.games, day_side)
         for g in games:
             t = "" if g.kind == "off" else e(fmt_time(g.time))
             if g.result:
@@ -238,7 +254,7 @@ def render_schedule(lg: League, team, now, show_past):
                 right = '<span class="lg-tag">Score not posted</span>' if g.kind == "game" and g.start + GAME_LENGTH < now else ""
                 stage = f'<span class="lg-tag">{e(g.stage)}</span>' if g.stage and g.kind != "off" and not right else ""
                 out += (f'<div class="lg-row"><span class="lg-time">{t}</span>'
-                        f'<span class="lg-match">{matchup_html(g, team)}</span><span>{right or stage}</span></div>')
+                        f'<span class="lg-match">{matchup_html(g, team, mixed)}</span><span>{right or stage}</span></div>')
     show(out or '<div class="lg-empty">No games left on the schedule. Turn on “Show played games” to see the season.</div>')
 
 

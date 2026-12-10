@@ -86,21 +86,23 @@ function resolveTeam(name) {
 // The sheets list the home team second; leagues.json can turn this off per league
 // kept on one line with the name, so the label never wraps alone
 const homeTag = (name, label) => `<span class="lg-nw">${name} <span class="lg-home">${label}</span></span>`;
-function versus(g, team) {  // "vs Opp HOME" or "at Opp AWAY" from team's side
-  const opp = e(opponent(g, team));
-  if (D.home === false) return `<span class="vs">vs</span> ${opp}`;
-  const home = g.t2 === team;
-  return `<span class="vs">${home ? "vs" : "at"}</span> ${homeTag(opp, home ? "Home" : "Away")}`;
+const side = (g, team) => (g.t2 === team ? "Home" : "Away");
+// "HOME GAME" (filled) or "AWAY GAME" (outlined), from the picked team's side
+const sideBadge = (label) => `<span class="lg-side ${label.toLowerCase()}">${label} game</span>`;
+function versus(g, team, badge = false) {  // "vs Opp", plus the HOME/AWAY GAME badge when asked for
+  const out = `<span class="vs">vs</span> ${e(opponent(g, team))}`;
+  return out + (D.home !== false && badge ? " " + sideBadge(side(g, team)) : "");
 }
 
-function matchupHtml(g, team) {
+function matchupHtml(g, team, badge = false) {
   if (g.kind === "off") return '<span class="lg-muted">No games</span>';
   if (g.kind === "tbd") {
     const lbl = /playoff/i.test(g.label) ? "Playoff game" : g.label;
     return `${e(lbl)} <span class="lg-muted">(teams TBD)</span>`;
   }
-  if (team) return versus(g, team);
-  return `${e(g.t1)} <span class="vs">vs</span> ` + (D.home === false ? e(g.t2) : homeTag(e(g.t2), "Home"));
+  if (team) return versus(g, team, badge);
+  if (D.home !== false) return `${homeTag(e(g.t1), "Away")} <span class="vs">vs</span> ${homeTag(e(g.t2), "Home")}`;
+  return `${e(g.t1)} <span class="vs">vs</span> ${e(g.t2)}`;
 }
 
 function scoreHtml(r, team) {
@@ -121,9 +123,10 @@ function scoreHtml(r, team) {
   return [`<div class="lg-score">${rows}</div>`, tags];
 }
 
-function dayHeader(d, today, notes) {
-  let out = `<div class="lg-day"><span class="lg-dayname">${e(fmtDay(d))}</span>` +
-    `<span class="lg-rel">${e(relative(d, today))}</span></div>`;
+function dayHeader(d, today, notes, sideLabel = "") {
+  let name = `<span class="lg-dayname">${e(fmtDay(d))}</span>`;
+  if (sideLabel) name = `<span>${name} ${sideBadge(sideLabel)}</span>`;  // the picked team's HOME/AWAY GAME
+  let out = `<div class="lg-day">${name}<span class="lg-rel">${e(relative(d, today))}</span></div>`;
   for (const n of notes[d] || []) out += `<div class="lg-note">Note: ${e(n)}</div>`;
   return out;
 }
@@ -144,7 +147,7 @@ function renderHero(team, now) {
     const lines = [];
     if (row) lines.push(`${row.w}–${row.l}, ${ordinal(rank)} in ${e(div)}`);
     if (nxt) {
-      const vs = nxt.kind === "game" ? versus(nxt, team) : "matchup TBD";
+      const vs = nxt.kind === "game" ? versus(nxt, team, true) : "matchup TBD";
       lines.push(`<b>Next:</b> ${e(fmtDay(nxt.date))}, ${e(fmtTime(nxt.time))} ${vs}`);
     } else {
       lines.push("No more games scheduled.");
@@ -185,11 +188,16 @@ function renderSchedule(team, now, showPast) {
   let out = "";
   for (const d of [...byDay.keys()].sort()) {
     let games = byDay.get(d);
+    let daySide = "", mixed = false;
     if (team) {
       const mine = games.filter((g) => has(g, team));
       const tbd = games.filter((g) => g.kind === "tbd");
       if (mine.length) {
         games = mine;
+        const sides = D.home === false ? new Set() : new Set(mine.filter((g) => g.kind === "game").map((g) => side(g, team)));
+        // one side all day goes by the date; a home and an away game the same day go on each row
+        daySide = sides.size === 1 ? [...sides][0] : "";
+        mixed = sides.size > 1;
       } else if (tbd.length) {
         const times = tbd.map((g) => fmtTime(g.time).replace(" PM", "")).join(" & ") + " PM";
         const lbl = tbd[0].stage ? "Playoff games" : "League games";
@@ -205,7 +213,7 @@ function renderSchedule(team, now, showPast) {
     } else if (games.every((g) => g.kind === "off")) {
       games = games.slice(0, 1);
     }
-    out += dayHeader(d, today, D.notes);
+    out += dayHeader(d, today, D.notes, daySide);
     for (const g of games) {
       const t = g.kind === "off" ? "" : e(fmtTime(g.time));
       const r = resultOf(g);
@@ -217,7 +225,7 @@ function renderSchedule(team, now, showPast) {
           ? '<span class="lg-tag">Score not posted</span>' : "";
         const stage = g.stage && g.kind !== "off" && !right ? `<span class="lg-tag">${e(g.stage)}</span>` : "";
         out += `<div class="lg-row"><span class="lg-time">${t}</span>` +
-          `<span class="lg-match">${matchupHtml(g, team)}</span><span>${right || stage}</span></div>`;
+          `<span class="lg-match">${matchupHtml(g, team, mixed)}</span><span>${right || stage}</span></div>`;
       }
     }
   }

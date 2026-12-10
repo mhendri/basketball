@@ -57,6 +57,8 @@ hr.rule{border:0;border-top:1px solid var(--line);margin:2rem 0 1rem}
 .lg-match{font-weight:600;font-size:1.05rem}
 .lg-tag{font-size:.78rem;font-weight:600;border-radius:4px;padding:.1rem .4rem;background:#E6EAF1;color:#5D6782;white-space:nowrap}
 .lg-nw{white-space:nowrap}
+.lg-side{display:inline-block;font-size:.72rem;font-weight:700;font-stretch:100%;letter-spacing:.05em;text-transform:uppercase;line-height:1.4;border:1.5px solid #1D2B53;border-radius:4px;padding:.05rem .45rem;margin-left:.3rem;vertical-align:.15em;white-space:nowrap}
+.lg-side.home{background:#1D2B53;color:#fff}.lg-side.away{background:transparent;color:#1D2B53}
 .lg-home{display:inline-block;font-size:.62em;font-weight:600;font-stretch:100%;letter-spacing:.05em;text-transform:uppercase;line-height:1.5;border:1px solid currentColor;border-radius:4px;padding:0 .35em;margin-left:.45em;vertical-align:.2em;opacity:.6;white-space:nowrap}
 .lg-tag.w{background:#1D2B53;color:#fff}.lg-tag.ot{background:#FBE3D3;color:#8A3608}
 .lg-muted{color:#5D6782;font-weight:400}
